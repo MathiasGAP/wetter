@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Wetter & Schnee – Live</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { font-family: system-ui, Arial; margin: 20px; max-width: 1100px; }
+    .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .card { border: 1px solid #ddd; border-radius: 10px; padding: 12px; }
+    .label { font-size: 12px; color: #666; }
+    .value { font-size: 28px; font-weight: 700; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 18px; }
+    canvas { background: #fff; border: 1px solid #eee; border-radius: 10px; padding: 10px; }
+    .meta { margin-top: 10px; color:#666; font-size:12px; }
+    @media (max-width: 900px){ .cards{grid-template-columns:1fr 1fr;} .row{grid-template-columns:1fr;} }
+  </style>
+</head>
+<body>
+  <h1>Wetter & Schneehöhe (automatisch)</h1>
+
+  <div class="cards">
+    <div class="card"><div class="label">Min Temp</div><div class="value" id="tMin">–</div></div>
+    <div class="card"><div class="label">Max Temp</div><div class="value" id="tMax">–</div></div>
+    <div class="card"><div class="label">Ø Temp</div><div class="value" id="tAvg">–</div></div>
+    <div class="card"><div class="label">Ø Luftfeuchte</div><div class="value" id="rhAvg">–</div></div>
+  </div>
+
+  <div class="row">
+    <div>
+      <h3>Temperaturverlauf</h3>
+      <canvas id="tempChart" height="120"></canvas>
+    </div>
+    <div>
+      <h3>Schneehöhe</h3>
+      <canvas id="snowChart" height="120"></canvas>
+    </div>
+  </div>
+
+  <div class="meta" id="meta"></div>
+
+  <script>
+    const API_URL = "YOUR_API_URL"; // <-- Apps Script Web-App URL
+
+    function fmt(n, unit="") {
+      if (n === null || n === undefined || n === "") return "–";
+      const v = Number(n);
+      return (Number.isFinite(v) ? v.toFixed(1) : n) + unit;
+    }
+
+    async function loadData() {
+      const res = await fetch(API_URL, { cache: "no-store" });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+      return data;
+    }
+
+    let tempChart, snowChart;
+
+    function buildCharts(series) {
+      const labels = series.map(r => {
+        const d = new Date(r.date);
+        return isNaN(d) ? String(r.date) : d.toLocaleDateString("de-DE", { day:"2-digit", month:"2-digit" });
+      });
+
+      const tMin = series.map(r => r.tMin);
+      const tMax = series.map(r => r.tMax);
+      const tAvg = series.map(r => r.tAvg);
+      const snow = series.map(r => r.snow);
+
+      const tempCtx = document.getElementById("tempChart");
+      tempChart = new Chart(tempCtx, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            { label: "Min", data: tMin, tension: 0.2 },
+            { label: "Max", data: tMax, tension: 0.2 },
+            { label: "Ø", data: tAvg, tension: 0.2 },
+          ]
+        },
+        options: {
+          responsive: true,
+          interaction: { mode: "index", intersect: false },
+          scales: { y: { title: { display:true, text:"°C" } } }
+        }
+      });
+
+      const snowCtx = document.getElementById("snowChart");
+      snowChart = new Chart(snowCtx, {
+        type: "line",
+        data: { labels, datasets: [{ label: "Schnee", data: snow, tension: 0.2 }] },
+        options: {
+          responsive: true,
+          interaction: { mode: "index", intersect: false },
+          scales: { y: { title: { display:true, text:"cm" }, beginAtZero: true } }
+        }
+      });
+    }
+
+    function updateUI(latest, updatedAt) {
+      document.getElementById("tMin").textContent = fmt(latest.tMin, "°C");
+      document.getElementById("tMax").textContent = fmt(latest.tMax, "°C");
+      document.getElementById("tAvg").textContent = fmt(latest.tAvg, "°C");
+      document.getElementById("rhAvg").textContent = fmt(latest.rhAvg, "%");
+      document.getElementById("meta").textContent = "Letztes Update: " + new Date(updatedAt).toLocaleString("de-DE");
+    }
+
+    (async () => {
+      const data = await loadData();
+      updateUI(data.latest, data.updatedAt);
+      buildCharts(data.series);
+
+      // Optional: alle 10 Minuten neu laden
+      setInterval(async () => {
+        const d = await loadData();
+        updateUI(d.latest, d.updatedAt);
+        // Charts neu aufbauen (simpel). Für “smart update” kann man datasets ersetzen.
+        tempChart.destroy(); snowChart.destroy();
+        buildCharts(d.series);
+      }, 10 * 60 * 1000);
+    })();
+  </script>
+</body>
+</html>
